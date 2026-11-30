@@ -8,18 +8,52 @@ struct SettingsGlassSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("閱讀視覺主題") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(ReadingTheme.allCases) { theme in
-                            themeCard(theme)
+                Section("Apple Books 閱讀體驗") {
+                    Picker(selection: Binding(
+                        get: { controller.settings.readingTheme },
+                        set: { newValue in
+                            controller.settings.readingTheme = newValue
+                            controller.applySettings()
                         }
+                    )) {
+                        ForEach(ReadingTheme.allCases) { theme in
+                            Text(theme.title).tag(theme)
+                        }
+                    } label: {
+                        Label("紙張主題", systemImage: "doc.richtext")
                     }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 6, trailing: 4))
+
+                    Picker(selection: Binding(
+                        get: { controller.settings.pageTurnStyle },
+                        set: { controller.settings.pageTurnStyle = $0 }
+                    )) {
+                        ForEach(PageTurnStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    } label: {
+                        Label("翻頁動畫", systemImage: "book.pages")
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { controller.settings.defaultTwoPageOnIPad },
+                        set: { controller.settings.defaultTwoPageOnIPad = $0 }
+                    )) {
+                        Label("iPad 預設雙頁對開", systemImage: "ipad.landscape")
+                    }
+
+                    Picker(selection: Binding(
+                        get: { controller.settings.edgeButtonStyle },
+                        set: { controller.settings.edgeButtonStyle = $0 }
+                    )) {
+                        ForEach(EdgeButtonStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    } label: {
+                        Label("常駐左右翻頁鍵", systemImage: "chevron.left.chevron.right")
+                    }
                 }
 
-                Section("Liquid Glass 介面") {
+                Section("原生介面與網頁相容") {
                     Toggle(isOn: Binding(
                         get: { controller.settings.useNativeLiquidGlassChrome },
                         set: { newValue in
@@ -27,14 +61,7 @@ struct SettingsGlassSheet: View {
                             controller.applySettings()
                         }
                     )) {
-                        Label("啟用原生 Liquid Glass 控制列", systemImage: "sparkles")
-                    }
-
-                    Toggle(isOn: Binding(
-                        get: { controller.settings.autoHideChromeOnPageTurn },
-                        set: { controller.settings.autoHideChromeOnPageTurn = $0 }
-                    )) {
-                        Label("翻頁後自動進入沉浸模式", systemImage: "viewfinder")
+                        Label("隱藏網頁舊工具列", systemImage: "sparkles")
                     }
 
                     Picker(selection: Binding(
@@ -49,7 +76,7 @@ struct SettingsGlassSheet: View {
                             Text(mode.title).tag(mode)
                         }
                     } label: {
-                        Label("網頁排版模式", systemImage: "macbook.and.ipad")
+                        Label("網頁引擎模式", systemImage: "macbook.and.ipad")
                     }
                 }
 
@@ -77,11 +104,11 @@ struct SettingsGlassSheet: View {
 
                 Section("關於") {
                     LabeledContent("來源網站", value: "isolution.oupchina.com.hk")
-                    LabeledContent("設計風格", value: "Apple Liquid Glass (iOS 26+)")
+                    LabeledContent("架構版本", value: "v2.0 Apple Books × Liquid Glass")
                     LabeledContent("目前狀態", value: screenStatusLabel)
                 }
             }
-            .navigationTitle("外觀與設定")
+            .navigationTitle("系統與外觀設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -101,54 +128,8 @@ struct SettingsGlassSheet: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("這會登出您的 Oxford iSolution 帳號並清除所有離線暫存。")
+                Text("這會登出您的 Oxford iSolution 帳號並清除所有本地資料。")
             }
-        }
-    }
-
-    @ViewBuilder
-    private func themeCard(_ theme: ReadingTheme) -> some View {
-        let selected = controller.settings.readingTheme == theme
-        Button {
-            controller.settings.readingTheme = theme
-            controller.applySettings()
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: theme.systemImage)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Spacer()
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-                Text(theme.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(theme.subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-            .background(themePreviewBackground(theme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: selected ? 2 : 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func themePreviewBackground(_ theme: ReadingTheme) -> Color {
-        switch theme {
-        case .original: return Color(.secondarySystemGroupedBackground)
-        case .warmPaper: return Color(red: 0.97, green: 0.93, blue: 0.84)
-        case .lowLight: return Color(red: 0.78, green: 0.80, blue: 0.83)
-        case .smartDark: return Color(red: 0.14, green: 0.16, blue: 0.19)
         }
     }
 

@@ -13,14 +13,32 @@ struct MainContainerView: View {
 
     var body: some View {
         ZStack {
+            // Persistent WKWebView always mounted so Abacus sessions, DRM, audio & SVG sync never drop
             ISolutionWebView(controller: controller)
                 .ignoresSafeArea(edges: webViewIgnoredEdges)
 
-            readingComfortOverlay
+            if let transition = controller.pageTurnAnimation, controller.state.screen == .reader {
+                PageTurnOverlay(transition: transition) {
+                    if controller.pageTurnAnimation?.id == transition.id {
+                        controller.pageTurnAnimation = nil
+                    }
+                }
+            }
+
+            if !controller.showRawWebView && !controller.state.hasActiveDialog {
+                nativeExperienceLayer
+                    .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+            } else if controller.showRawWebView && !controller.state.hasActiveDialog {
+                rawWebFallbackOverlay
+            }
+
+            if controller.state.screen == .reader {
+                readingComfortOverlay
+            }
 
             VStack(spacing: 8) {
-                if controller.isLoading && controller.estimatedProgress < 0.99 {
-                    ProgressView(value: controller.estimatedProgress)
+                if (controller.isLoading && controller.estimatedProgress < 0.99) || controller.isNavigatingTransition {
+                    ProgressView(value: controller.isNavigatingTransition ? nil : controller.estimatedProgress)
                         .progressViewStyle(.linear)
                         .tint(.accentColor)
                         .padding(.horizontal, 20)
@@ -33,12 +51,11 @@ struct MainContainerView: View {
 
                 Spacer()
             }
-
-            if controller.settings.useNativeLiquidGlassChrome {
-                activeGlassChrome
-            } else {
-                minimalFallbackTrigger
-            }
+        }
+        .sheet(isPresented: $controller.showAppearanceSheet) {
+            ReaderAppearanceSheet(controller: controller)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $controller.showSettingsSheet) {
             SettingsGlassSheet(controller: controller)
@@ -104,6 +121,70 @@ struct MainContainerView: View {
         }
     }
 
+    @ViewBuilder
+    private var nativeExperienceLayer: some View {
+        switch controller.state.screen {
+        case .loading:
+            loadingGlassSplash
+        case .login:
+            NativeLoginView(controller: controller)
+        case .bookshelf:
+            NativeBookshelfView(controller: controller)
+        case .chapters, .units:
+            NativeModuleView(controller: controller)
+        case .reader:
+            ReaderGlassHUD(controller: controller)
+        }
+    }
+
+    private var loadingGlassSplash: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.05, green: 0.14, blue: 0.27),
+                    Color(red: 0.09, green: 0.34, blue: 0.39),
+                    Color(red: 0.18, green: 0.62, blue: 0.44)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+                Text("正在連接 Oxford iSolution…")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 22)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+    }
+
+    private var rawWebFallbackOverlay: some View {
+        VStack {
+            HStack {
+                Spacer()
+                Button {
+                    controller.showRawWebView = false
+                } label: {
+                    Label("返回 Liquid Glass", systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.accentColor)
+                .padding(.trailing, 14)
+                .padding(.top, 8)
+            }
+            Spacer()
+        }
+    }
+
     private var webViewIgnoredEdges: Edge.Set {
         switch controller.state.screen {
         case .reader, .login:
@@ -115,94 +196,26 @@ struct MainContainerView: View {
 
     @ViewBuilder
     private var readingComfortOverlay: some View {
-        switch controller.settings.readingTheme {
-        case .original, .smartDark:
-            EmptyView()
-        case .warmPaper:
-            Color(red: 0.96, green: 0.87, blue: 0.68)
-                .opacity(0.28)
-                .blendMode(.multiply)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-        case .lowLight:
-            Color.black
-                .opacity(0.24)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+        ZStack {
+            switch controller.settings.readingTheme {
+            case .original, .smartDark:
+                EmptyView()
+            case .warmPaper:
+                Color(red: 0.96, green: 0.87, blue: 0.68)
+                    .opacity(0.28)
+                    .blendMode(.multiply)
+            case .lowLight:
+                Color.black
+                    .opacity(0.24)
+            }
+
+            if controller.settings.readerDimAmount > 0.01 {
+                Color.black
+                    .opacity(controller.settings.readerDimAmount)
+            }
         }
-    }
-
-    @ViewBuilder
-    private var activeGlassChrome: some View {
-        switch controller.state.screen {
-        case .loading, .login:
-            VStack {
-                HStack {
-                    Spacer()
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            Button {
-                                controller.reload()
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(width: 20, height: 20)
-                            }
-                            .buttonStyle(.glass)
-                            .accessibilityLabel("重新載入")
-
-                            Button {
-                                controller.showSettingsSheet = true
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(width: 20, height: 20)
-                            }
-                            .buttonStyle(.glass)
-                            .accessibilityLabel("設定")
-                        }
-                    }
-                    .padding(.trailing, 14)
-                    .padding(.top, 6)
-                }
-                Spacer()
-            }
-
-        case .bookshelf:
-            VStack {
-                BookshelfGlassBar(controller: controller)
-                Spacer()
-            }
-
-        case .chapters, .units:
-            VStack {
-                ModuleGlassBar(controller: controller)
-                Spacer()
-            }
-
-        case .reader:
-            ReaderGlassChrome(controller: controller)
-        }
-    }
-
-    private var minimalFallbackTrigger: some View {
-        VStack {
-            HStack {
-                Spacer()
-                Button {
-                    controller.showSettingsSheet = true
-                } label: {
-                    Image(systemName: "sparkles")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.glass)
-                .padding(.trailing, 14)
-                .padding(.top, 6)
-                .accessibilityLabel("開啟 Liquid Glass 設定")
-            }
-            Spacer()
-        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     private func errorBanner(_ message: String) -> some View {

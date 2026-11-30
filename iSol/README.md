@@ -1,6 +1,6 @@
-# Oxford iSolution — Apple Liquid Glass Edition (`iSol`)
+# Oxford iSolution — Apple Books × Liquid Glass Edition (`iSol`)
 
-Native iOS / iPadOS 26+ Apple Liquid Glass wrapper for [Oxford iSolution](https://isolution.oupchina.com.hk/), packaged as an unsigned `.ipa` ready for **LiveContainer**.
+Native iOS / iPadOS 26+ Apple Books-inspired **Liquid Glass** client for [Oxford iSolution](https://isolution.oupchina.com.hk/), packaged as an unsigned `.ipa` ready for **LiveContainer**.
 
 ## Install with LiveContainer
 
@@ -8,13 +8,13 @@ Native iOS / iPadOS 26+ Apple Liquid Glass wrapper for [Oxford iSolution](https:
 2. Open **LiveContainer** and import `ISolutionGlass.ipa`.
 3. Launch **iSolution** and sign in with your Oxford iSolution account (session cookies persist automatically).
 
-## Highlights
+## v2.0 Highlights (Apple Books × Liquid Glass)
 
-- **Native Liquid Glass Chrome**: Context-aware floating `GlassEffectContainer` controls for login, bookshelf, chapters/units, and e-book reader.
-- **Bookshelf Enhancements**: Real-time local search bar, subject/grade filters, list/grid toggle, and account/activation shortcuts.
-- **Distraction-Free Reader**: Hides overflowing legacy web toolbars by default, adds morphing bottom page/zoom/annotation dock, focus mode, and page-jump dialog.
-- **Reading Comfort Themes**: Original, Warm Paper, Low Light, and Smart Dark.
-- **In-App Resource Sheets**: External worksheets and PDFs open inside an authenticated secondary sheet with share support.
+- **100% Native Liquid Glass UI**: Native SwiftUI Liquid Glass screens for Login (with Keychain AutoFill), Bookshelf (with Continue Reading card, authenticated covers, subject/grade pills, and live search), Chapters, and Sections.
+- **Zero-Lag 120Hz Pinch Zoom**: Overrides web viewport limits for native GPU pinch-to-zoom (100%–400%), double-tap zoom, and 2-finger pan/zoom while drawing with 1 finger or Apple Pencil.
+- **iPad Default Two-Page Spread**: Automatically opens textbooks in two-page spread mode on iPad and refits viewport on rotation.
+- **Always-Visible Side Page-Turn Buttons + 3D Paper Curl**: Left `<` and Right `>` Liquid Glass buttons stay accessible at screen edges even when top/bottom HUDs are hidden, paired with 3D center-spine spread / single-page paper flip animations and swipe-to-turn gestures.
+- **Apple Books `aA` Appearance Sheet**: Brightness dimmer, 4 paper comfort themes (Original, Warm Paper, Low Light, Smart Dark), page-turn style selector, and layout controls.
 
 ## Rebuild from Source
 

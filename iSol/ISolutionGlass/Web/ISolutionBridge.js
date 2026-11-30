@@ -5,8 +5,12 @@
   const STATE = {
     nativeChrome: true,
     smartDark: false,
-    searchQuery: "",
-    lastPayloadJson: ""
+    lastPayloadJson: "",
+    probedFilters: false,
+    cachedSubjects: [],
+    cachedGrades: [],
+    currentSubjectFilter: "",
+    currentGradeFilter: ""
   };
 
   const MAIN_CSS = `
@@ -15,13 +19,11 @@
       overscroll-behavior: none;
     }
 
-    /* Hide legacy web reader toolbars while preserving DOM measurability & clickability */
     html.isol-glass-native-chrome .ebook-toolbar {
       opacity: 0 !important;
       pointer-events: none !important;
       visibility: hidden !important;
       transform: translateY(160%) !important;
-      transition: transform 0.25s ease, opacity 0.2s ease !important;
     }
 
     html.isol-glass-native-chrome .ebk-drawing-toolbar {
@@ -29,18 +31,21 @@
       pointer-events: none !important;
       visibility: hidden !important;
       transform: translateX(140%) !important;
-      transition: transform 0.25s ease, opacity 0.2s ease !important;
     }
 
-    /* Expand reader frame edge-to-edge when bottom web toolbar is replaced by Liquid Glass */
-    html.isol-glass-native-chrome .content-view.ebook-frame,
-    html.isol-glass-native-chrome .content-view.ebook-frame .ebook-main-frame {
+    /* Fix static viewport locking in iSolution reader so iPad & orientation changes fill 100% */
+    .content-view.ebook-frame,
+    .content-view.ebook-frame .ebook-main-frame {
+      width: 100% !important;
       height: 100% !important;
+      max-width: 100% !important;
       max-height: 100% !important;
+      left: 0 !important;
+      top: 0 !important;
+      right: 0 !important;
       bottom: 0 !important;
     }
 
-    /* Keep web popups, TOC overlays, and Abacus dialogs floating cleanly above glass chrome */
     .ebook-toc,
     #AbacusWindowDialog,
     .modal,
@@ -49,10 +54,10 @@
     }
 
     .ebook-toc {
-      border-radius: 20px !important;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.24) !important;
-      backdrop-filter: blur(18px) !important;
-      -webkit-backdrop-filter: blur(18px) !important;
+      border-radius: 22px !important;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.24) !important;
+      backdrop-filter: blur(22px) !important;
+      -webkit-backdrop-filter: blur(22px) !important;
     }
   `;
 
@@ -61,116 +66,25 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Helvetica Neue", sans-serif !important;
     }
 
-    /* Login View Polish */
-    #Dashboard-LoginView {
-      background: linear-gradient(155deg, #0D223E 0%, #154E53 52%, #2F9B66 100%) !important;
+    .by-page-viewport {
+      display: flex !important;
+      justify-content: center !important;
+      align-items: flex-start !important;
+      width: 100% !important;
+      min-height: 100% !important;
+      box-sizing: border-box !important;
+      -webkit-overflow-scrolling: touch !important;
     }
 
-    #DashboardLogin-header {
-      background: rgba(8, 18, 34, 0.45) !important;
-      backdrop-filter: blur(18px) !important;
-      -webkit-backdrop-filter: blur(18px) !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+    #BY_htmlContent {
+      will-change: transform !important;
+      transform-origin: top center !important;
     }
 
-    #DashboardLogin-loginUsername,
-    #DashboardLogin-loginPassword {
-      background: rgba(255, 255, 255, 0.18) !important;
-      border: 1px solid rgba(255, 255, 255, 0.34) !important;
-      color: #FFFFFF !important;
-      backdrop-filter: blur(14px) !important;
-      -webkit-backdrop-filter: blur(14px) !important;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14) !important;
-    }
-
-    #DashboardLogin-loginUsername::placeholder,
-    #DashboardLogin-loginPassword::placeholder {
-      color: rgba(255, 255, 255, 0.78) !important;
-    }
-
-    #DashboardLogin-loginButton.loginButton {
-      background: rgba(255, 255, 255, 0.22) !important;
-      border: 1.5px solid rgba(255, 255, 255, 0.75) !important;
-      backdrop-filter: blur(12px) !important;
-      -webkit-backdrop-filter: blur(12px) !important;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18) !important;
-      transition: transform 0.16s ease !important;
-    }
-
-    #DashboardLogin-loginButton.loginButton:active {
-      transform: scale(0.93) !important;
-    }
-
-    #DashboardLogin-forgotPwd {
-      color: rgba(255, 255, 255, 0.90) !important;
-    }
-
-    /* Bookshelf View Polish */
-    #Dashboard {
-      background: linear-gradient(180deg, #EEF3F7 0%, #F7F9FC 100%) !important;
-    }
-
-    html.isol-glass-native-chrome #Dashboard-header {
-      opacity: 0.01 !important;
-      pointer-events: none !important;
-      height: 76px !important;
-    }
-
-    html.isol-glass-native-chrome #Dashboard-wall {
-      padding-top: 12px !important;
-    }
-
-    .dashboardCell {
-      border-radius: 18px !important;
-      overflow: hidden !important;
-      box-shadow: 0 10px 26px rgba(15, 32, 54, 0.12) !important;
-      transition: transform 0.2s ease, box-shadow 0.2s ease !important;
-    }
-
-    .dashboardCell:active {
-      transform: scale(0.96) !important;
-    }
-
-    .dashboardCell.isol-search-hidden {
-      display: none !important;
-    }
-
-    #Dashboard-comboboxMenu {
-      border-radius: 18px !important;
-      background: rgba(255, 255, 255, 0.88) !important;
-      backdrop-filter: blur(22px) !important;
-      -webkit-backdrop-filter: blur(22px) !important;
-      box-shadow: 0 16px 40px rgba(15, 28, 46, 0.20) !important;
-      border: 1px solid rgba(255, 255, 255, 0.65) !important;
-      z-index: 99995 !important;
-    }
-
-    /* Chapters & Units Views Polish */
-    #EBook_ModuleView,
-    #EBook_UnitView {
-      background: #F4F7FA !important;
-    }
-
-    html.isol-glass-native-chrome #EBook_ModuleView-header,
-    html.isol-glass-native-chrome #EBook_UnitView-header {
-      opacity: 0.01 !important;
-      pointer-events: none !important;
-      height: 74px !important;
-    }
-
-    li.unitRow,
-    li.sectionRow {
-      border-radius: 14px !important;
-      margin: 6px 12px !important;
-      background: rgba(255, 255, 255, 0.88) !important;
-      box-shadow: 0 3px 12px rgba(15, 32, 54, 0.06) !important;
-      border: 1px solid rgba(15, 32, 54, 0.05) !important;
-    }
-
-    /* Reader Iframe Smart Dark & Clean Canvas */
+    /* Smart Dark Mode inside reader iframe */
     html.isol-glass-smart-dark body,
     html.isol-glass-smart-dark .by-page-viewport {
-      background: #101214 !important;
+      background: #0F1114 !important;
     }
 
     html.isol-glass-smart-dark #BY_htmlContent {
@@ -192,12 +106,36 @@
   }
 
   function isVisible(el) {
-    if (!el) return false;
-    const style = el.ownerDocument.defaultView
-      ? el.ownerDocument.defaultView.getComputedStyle(el)
-      : window.getComputedStyle(el);
+    if (!el || !el.ownerDocument) return false;
+    const win = el.ownerDocument.defaultView || window;
+    const style = win.getComputedStyle(el);
     if (!style || style.display === "none" || style.visibility === "hidden") return false;
     return el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0;
+  }
+
+  function cleanText(el) {
+    if (!el) return "";
+    return (el.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  function extractBackgroundURL(el, doc) {
+    if (!el) return "";
+    let raw = el.style && el.style.backgroundImage ? el.style.backgroundImage : "";
+    if (!raw || raw === "none") {
+      try {
+        const win = (doc && doc.defaultView) || window;
+        raw = win.getComputedStyle(el).backgroundImage || "";
+      } catch (_) {}
+    }
+    if (!raw || raw === "none") return "";
+    const match = raw.match(/url\((?:["'])?([^"')]+)(?:["'])?\)/i);
+    if (!match || !match[1]) return "";
+    try {
+      const base = (doc && doc.baseURI) || window.location.href;
+      return new URL(match[1], base).href;
+    } catch (_) {
+      return match[1];
+    }
   }
 
   function injectStyle(doc, id, css) {
@@ -215,6 +153,28 @@
     }
   }
 
+  function attachReaderTapListener(doc) {
+    if (!doc || doc.__isolTapAttached) return;
+    doc.__isolTapAttached = true;
+
+    doc.addEventListener("click", (event) => {
+      if (detectScreen() !== "reader") return;
+      if (detectActiveDrawingTool() !== "pointer") return;
+
+      const target = event.target;
+      if (target && target.closest) {
+        const interactive = target.closest(
+          ".nl-link, a, button, input, select, textarea, video, audio, [onclick], .jplayer, .drawing-canvas [data-selectable]"
+        );
+        if (interactive) return;
+      }
+
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.isolBridge) {
+        window.webkit.messageHandlers.isolBridge.postMessage({ type: "centerTap" });
+      }
+    }, false);
+  }
+
   function ensureStylesEverywhere() {
     injectStyle(document, "isol-glass-main-style", MAIN_CSS);
     const iframes = document.querySelectorAll("iframe");
@@ -222,12 +182,13 @@
       const doc = safeDoc(iframe);
       if (doc) {
         injectStyle(doc, "isol-glass-iframe-style", IFRAME_CSS);
-        const nestedIframes = doc.querySelectorAll("iframe");
-        for (const nested of nestedIframes) {
-          const nestedDoc = safeDoc(nested);
-          if (nestedDoc) {
-            injectStyle(nestedDoc, "isol-glass-iframe-style", IFRAME_CSS);
-          }
+        if (iframe.classList.contains("ebook-main-frame")) {
+          attachReaderTapListener(doc);
+        }
+        const nested = doc.querySelectorAll("iframe");
+        for (const n of nested) {
+          const nd = safeDoc(n);
+          if (nd) injectStyle(nd, "isol-glass-iframe-style", IFRAME_CSS);
         }
       }
     }
@@ -259,6 +220,26 @@
     return safeDoc(iframe);
   }
 
+  function detectActiveDialog() {
+    const iframes = document.querySelectorAll('iframe[src*="dialog.html"], iframe[src*="dialog"]');
+    for (const iframe of iframes) {
+      const doc = safeDoc(iframe);
+      if (!doc) continue;
+      const dialogs = doc.querySelectorAll(".dialog, #AlertDialog");
+      for (const dlg of dialogs) {
+        const style = doc.defaultView ? doc.defaultView.getComputedStyle(dlg) : null;
+        if (style && style.visibility === "visible" && style.display !== "none") {
+          const msgEl = doc.getElementById("AlertContent") || dlg.querySelector(".content, p");
+          return {
+            hasActiveDialog: true,
+            dialogMessage: cleanText(msgEl)
+          };
+        }
+      }
+    }
+    return { hasActiveDialog: false, dialogMessage: "" };
+  }
+
   function detectScreen() {
     const activeView = getActiveContentView();
     if (!activeView) return "loading";
@@ -270,10 +251,8 @@
     if (activeView.classList.contains("module-frame")) {
       const doc = getModuleFrameDoc();
       if (!doc) return "loading";
-      const unitView = doc.getElementById("EBook_UnitView");
-      if (isVisible(unitView)) return "units";
-      const moduleView = doc.getElementById("EBook_ModuleView");
-      if (isVisible(moduleView)) return "chapters";
+      if (isVisible(doc.getElementById("EBook_UnitView"))) return "units";
+      if (isVisible(doc.getElementById("EBook_ModuleView"))) return "chapters";
       return "chapters";
     }
 
@@ -288,9 +267,63 @@
     return "loading";
   }
 
-  function cleanText(el) {
-    if (!el) return "";
-    return (el.textContent || "").replace(/\s+/g, " ").trim();
+  function readComboboxItems(doc) {
+    const menu = doc.getElementById("Dashboard-comboboxMenu");
+    if (!menu) return [];
+    const items = Array.from(menu.querySelectorAll(".Dashboard-comboboxMenuItem"));
+    return items.map((item) => ({
+      id: item.getAttribute("data-filter") || "",
+      label: cleanText(item)
+    }));
+  }
+
+  function probeFiltersIfNeeded(doc) {
+    if (STATE.probedFilters || !doc) return;
+    const subjBtn = doc.getElementById("Dashboard-subject");
+    const gradeBtn = doc.getElementById("Dashboard-level");
+    if (!subjBtn || !gradeBtn) return;
+    STATE.probedFilters = true;
+
+    try {
+      subjBtn.click();
+      const subjItems = readComboboxItems(doc);
+      if (subjItems.length > 0) STATE.cachedSubjects = subjItems;
+      subjBtn.click();
+
+      gradeBtn.click();
+      const gradeItems = readComboboxItems(doc);
+      if (gradeItems.length > 0) STATE.cachedGrades = gradeItems;
+      gradeBtn.click();
+    } catch (_) {
+      // Non-fatal; fallback to direct click triggers
+    }
+  }
+
+  function parseFriendlyTitleFromBook(cell, coverURL, bookUid) {
+    const desc = cleanText(cell.querySelector(".entitlementDesc"));
+    if (desc) return desc;
+
+    const uid = bookUid || cell.getAttribute("data-bookuid") || "";
+    const idParts = (cell.id || "").split("-");
+    const lastPart = idParts.length > 1 ? idParts[idParts.length - 1] : "";
+    const subjectLabel = cleanText(cell.ownerDocument.getElementById("Dashboard-subject"));
+    if (coverURL && coverURL.includes("_P")) {
+      const m = coverURL.match(/\/([A-Za-z0-9]+)_P0*(\d+)/);
+      if (m) {
+        return subjectLabel ? `${subjectLabel} · Book ${m[2]}` : `Book ${m[2]}`;
+      }
+    }
+    if (uid && !uid.includes("{")) return uid;
+    return lastPart ? `Book ${lastPart}` : "Oxford e-Book";
+  }
+
+  function collectLoginState() {
+    const doc = getMainFrameDoc();
+    if (!doc) return { savedUsername: "" };
+    const userInput = doc.getElementById("DashboardLogin-loginUsername");
+    return {
+      savedUsername: userInput ? (userInput.value || "") : ""
+    };
   }
 
   function collectBookshelfState() {
@@ -299,18 +332,53 @@
       return {
         currentSubject: "",
         currentGrade: "",
+        currentSubjectFilter: STATE.currentSubjectFilter,
+        currentGradeFilter: STATE.currentGradeFilter,
         isListView: false,
-        bookCount: 0
+        subjects: STATE.cachedSubjects,
+        grades: STATE.cachedGrades,
+        books: []
       };
     }
 
+    if (isVisible(doc.getElementById("Dashboard"))) {
+      probeFiltersIfNeeded(doc);
+    }
+
     const listEl = doc.getElementById("Dashboard-listview");
-    const cells = doc.querySelectorAll(".dashboardCell");
+    const cells = Array.from(doc.querySelectorAll("#Dashboard-wall > .dashboardCell"));
+    const books = cells.map((cell) => {
+      const bgEl = cell.querySelector(".cell-background") || cell;
+      const coverURL = extractBackgroundURL(bgEl, doc);
+      const bookUid = cell.getAttribute("data-bookuid") || "";
+      const classes = Array.from(cell.classList);
+      return {
+        id: cell.id || bookUid || coverURL,
+        bookUid: bookUid,
+        coverURL: coverURL,
+        title: parseFriendlyTitleFromBook(cell, coverURL, bookUid),
+        subjectClasses: classes.filter((c) => c.startsWith("subjectUID_")),
+        gradeClasses: classes.filter((c) => c.startsWith("gradeUID_"))
+      };
+    });
+
+    const curSubject = cleanText(doc.getElementById("Dashboard-subject"));
+    const curGrade = cleanText(doc.getElementById("Dashboard-level"));
+
+    const matchedSubj = STATE.cachedSubjects.find((s) => s.label === curSubject);
+    if (matchedSubj) STATE.currentSubjectFilter = matchedSubj.id;
+    const matchedGrade = STATE.cachedGrades.find((g) => g.label === curGrade);
+    if (matchedGrade) STATE.currentGradeFilter = matchedGrade.id;
+
     return {
-      currentSubject: cleanText(doc.getElementById("Dashboard-subject")),
-      currentGrade: cleanText(doc.getElementById("Dashboard-level")),
+      currentSubject: curSubject,
+      currentGrade: curGrade,
+      currentSubjectFilter: STATE.currentSubjectFilter,
+      currentGradeFilter: STATE.currentGradeFilter,
       isListView: listEl ? listEl.getAttribute("data-status") === "grid" : false,
-      bookCount: cells.length
+      subjects: STATE.cachedSubjects,
+      grades: STATE.cachedGrades,
+      books: books
     };
   }
 
@@ -321,19 +389,51 @@
         subjectTitle: "",
         bookTitle: "",
         unitTitle: "",
-        hasGotoPage: false
+        bannerURL: "",
+        activeTab: "content",
+        hasGotoPage: false,
+        chapters: [],
+        sections: []
       };
     }
-    const unitView = doc.getElementById("EBook_UnitView");
-    const unitHeading = unitView
-      ? unitView.querySelector(".unitTitle, .bookTitle, h1, h2, .headerTitle")
-      : null;
-    const modHeading = doc.querySelector("#EBook_ModuleView .bookTitle, #EBook_ModuleView h1, #EBook_ModuleView h2");
+
+    const subjectTitle = cleanText(doc.querySelector("#EBook_ModuleView-subject .subjectName")) ||
+      cleanText(doc.getElementById("EBook_ModuleView-subject"));
+    const bookTitle = cleanText(
+      doc.querySelector("#EBook_ModuleView-contentBlock > li.moduleRow .moduleDesc, #EBook_ModuleView .moduleDesc")
+    );
+
+    const chapters = Array.from(doc.querySelectorAll("#EBook_ModuleView-contentBlock > li.unitRow")).map((row) => ({
+      id: row.id || "",
+      title: cleanText(row.querySelector(".unitDesc")) || cleanText(row),
+      isDiagnostic: row.hasAttribute("data-diagnostic")
+    })).filter((c) => c.id && c.title);
+
+    const selectedTab = doc.querySelector("#EBook_UnitView-tabContainer li.EBook_UnitView-tab-selected");
+    const activeTab = selectedTab ? (selectedTab.getAttribute("target") || "content") : "content";
+    const bannerURL = extractBackgroundURL(doc.getElementById("EBook_UnitView-bannerDiv"), doc);
+
+    const sections = Array.from(doc.querySelectorAll("#EBook_UnitView-contentBlock > li.sectionRow")).map((row) => {
+      const pageNode = row.querySelector(".orderContainer page");
+      const pageNo = cleanText(row.querySelector(".pageNo")) || (pageNode ? pageNode.getAttribute("folio") || "" : "");
+      return {
+        id: row.id || "",
+        title: cleanText(row.querySelector(".sectionDesc")) || cleanText(row),
+        pageNo: pageNo
+      };
+    }).filter((s) => s.id && s.title);
+
+    const unitHeading = doc.querySelector("#EBook_UnitView .unitTitle, #EBook_UnitView-bannerDiv .unitTitle");
+
     return {
-      subjectTitle: cleanText(doc.getElementById("EBook_ModuleView-subject")),
-      bookTitle: cleanText(modHeading),
+      subjectTitle: subjectTitle,
+      bookTitle: bookTitle,
       unitTitle: cleanText(unitHeading),
-      hasGotoPage: Boolean(doc.getElementById("EBook_UnitView-gotoTextfield"))
+      bannerURL: bannerURL,
+      activeTab: activeTab,
+      hasGotoPage: Boolean(doc.getElementById("EBook_UnitView-gotoTextfield")),
+      chapters: chapters,
+      sections: sections
     };
   }
 
@@ -400,34 +500,48 @@
     };
   }
 
-  function applySearchFilter() {
-    const doc = getMainFrameDoc();
-    if (!doc) return;
-    const q = (STATE.searchQuery || "").trim().toLowerCase();
-    const cells = doc.querySelectorAll(".dashboardCell");
-    for (const cell of cells) {
-      if (!q) {
-        cell.classList.remove("isol-search-hidden");
-        continue;
-      }
-      const textParts = [
-        cell.textContent || "",
-        ...Array.from(cell.querySelectorAll("img")).map((img) => img.alt || img.title || "")
-      ];
-      const combined = textParts.join(" ").toLowerCase();
-      cell.classList.toggle("isol-search-hidden", !combined.includes(q));
-    }
-  }
-
   function pushState() {
     ensureStylesEverywhere();
-    applySearchFilter();
+    const screen = detectScreen();
+    const dialog = detectActiveDialog();
 
     const payload = {
-      screen: detectScreen(),
-      bookshelf: collectBookshelfState(),
-      module: collectModuleState(),
-      reader: collectReaderState()
+      screen: screen,
+      hasActiveDialog: dialog.hasActiveDialog,
+      dialogMessage: dialog.dialogMessage,
+      login: screen === "login" ? collectLoginState() : { savedUsername: "" },
+      bookshelf: screen === "bookshelf" ? collectBookshelfState() : {
+        currentSubject: "",
+        currentGrade: "",
+        currentSubjectFilter: STATE.currentSubjectFilter,
+        currentGradeFilter: STATE.currentGradeFilter,
+        isListView: false,
+        subjects: STATE.cachedSubjects,
+        grades: STATE.cachedGrades,
+        books: []
+      },
+      module: (screen === "chapters" || screen === "units") ? collectModuleState() : {
+        subjectTitle: "",
+        bookTitle: "",
+        unitTitle: "",
+        bannerURL: "",
+        activeTab: "content",
+        hasGotoPage: false,
+        chapters: [],
+        sections: []
+      },
+      reader: screen === "reader" ? collectReaderState() : {
+        pageLabel: "",
+        zoomLabel: "100%",
+        isSpread: false,
+        languageButtonTitle: "",
+        hasLanguageButton: false,
+        activeTool: "pointer",
+        canUndo: false,
+        canRedo: false,
+        hasPrev: true,
+        hasNext: true
+      }
     };
 
     const json = JSON.stringify(payload);
@@ -435,7 +549,7 @@
     STATE.lastPayloadJson = json;
 
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.isolBridge) {
-      window.webkit.messageHandlers.isolBridge.postMessage(payload);
+      window.webkit.messageHandlers.isolBridge.postMessage({ type: "state", state: payload });
     }
   }
 
@@ -444,7 +558,7 @@
     el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
     el.click();
-    setTimeout(pushState, 140);
+    setTimeout(pushState, 160);
     return true;
   }
 
@@ -486,9 +600,84 @@
       ensureStylesEverywhere();
     },
 
-    filterBooks(query) {
-      STATE.searchQuery = String(query || "");
-      applySearchFilter();
+    submitLogin(username, password) {
+      const doc = getMainFrameDoc();
+      if (!doc) return false;
+      const userEl = doc.getElementById("DashboardLogin-loginUsername");
+      const passEl = doc.getElementById("DashboardLogin-loginPassword");
+      const btnEl = doc.getElementById("DashboardLogin-loginButton");
+      if (!userEl || !passEl || !btnEl) return false;
+      userEl.value = String(username || "");
+      userEl.dispatchEvent(new Event("input", { bubbles: true }));
+      userEl.dispatchEvent(new Event("change", { bubbles: true }));
+      passEl.value = String(password || "");
+      passEl.dispatchEvent(new Event("input", { bubbles: true }));
+      passEl.dispatchEvent(new Event("change", { bubbles: true }));
+      return clickElement(btnEl);
+    },
+
+    clickLoginForgotPassword() {
+      const doc = getMainFrameDoc();
+      if (!doc) return false;
+      return clickElement(doc.getElementById("DashboardLogin-forgotPwd"));
+    },
+
+    selectFilter(kind, filterId) {
+      const doc = getMainFrameDoc();
+      if (!doc) return false;
+      const trigger = doc.getElementById(kind === "grade" ? "Dashboard-level" : "Dashboard-subject");
+      if (!trigger) return false;
+      trigger.click();
+      const menu = doc.getElementById("Dashboard-comboboxMenu");
+      if (!menu) return false;
+      const items = Array.from(menu.querySelectorAll(".Dashboard-comboboxMenuItem"));
+      const target = items.find((i) => (i.getAttribute("data-filter") || "") === String(filterId || ""));
+      if (!target) {
+        trigger.click();
+        return false;
+      }
+      if (kind === "grade") {
+        STATE.currentGradeFilter = String(filterId || "");
+      } else {
+        STATE.currentSubjectFilter = String(filterId || "");
+      }
+      target.click();
+      setTimeout(() => {
+        STATE.lastPayloadJson = "";
+        pushState();
+      }, 220);
+      return true;
+    },
+
+    openBook(cellId) {
+      const doc = getMainFrameDoc();
+      if (!doc) return false;
+      const cells = Array.from(doc.querySelectorAll("#Dashboard-wall > .dashboardCell"));
+      const target = cells.find((c) => c.id === cellId || c.getAttribute("data-bookuid") === cellId);
+      return clickElement(target);
+    },
+
+    openChapter(unitId) {
+      const doc = getModuleFrameDoc();
+      if (!doc) return false;
+      const rows = Array.from(doc.querySelectorAll("#EBook_ModuleView-contentBlock > li.unitRow"));
+      const target = rows.find((r) => r.id === unitId);
+      return clickElement(target);
+    },
+
+    openSection(sectionId) {
+      const doc = getModuleFrameDoc();
+      if (!doc) return false;
+      const rows = Array.from(doc.querySelectorAll("#EBook_UnitView-contentBlock > li.sectionRow"));
+      const target = rows.find((r) => r.id === sectionId);
+      return clickElement(target);
+    },
+
+    selectUnitTab(tabTarget) {
+      const doc = getModuleFrameDoc();
+      if (!doc) return false;
+      const tab = doc.querySelector(`#EBook_UnitView-tabContainer li[target="${tabTarget}"]`);
+      return clickElement(tab);
     },
 
     clickDashboard(selector) {
@@ -501,18 +690,20 @@
       const doc = getModuleFrameDoc();
       if (!doc) return false;
       if (action === "back") {
-        const unitView = doc.getElementById("EBook_UnitView");
-        if (isVisible(unitView)) {
+        if (isVisible(doc.getElementById("EBook_UnitView"))) {
           return clickElement(
-            doc.querySelector("#EBook_UnitView-back, #EBook_UnitView .backBtn, #EBook_ModuleView-back")
+            doc.querySelector("#EBook_UnitView-back, #EBook_ModuleView-back")
           );
         }
         return clickElement(doc.getElementById("EBook_ModuleView-back"));
       }
       if (action === "home") {
-        return clickElement(
-          doc.querySelector("#EBook_UnitView-dashboard, #EBook_ModuleView-dashboard")
-        );
+        if (isVisible(doc.getElementById("EBook_UnitView"))) {
+          return clickElement(
+            doc.querySelector("#EBook_UnitView-dashboard, #EBook_ModuleView-dashboard")
+          );
+        }
+        return clickElement(doc.getElementById("EBook_ModuleView-dashboard"));
       }
       return false;
     },
@@ -533,25 +724,42 @@
       const sel = READER_SELECTOR_MAP[action];
       if (!sel) return false;
       const ok = clickElement(document.querySelector(sel));
-      setTimeout(pushState, 320);
+      setTimeout(pushState, 280);
       return ok;
     },
 
-    refitReader() {
-      const screen = detectScreen();
-      if (screen !== "reader") return;
+    setSpreadMode(wantSpread) {
+      if (detectScreen() !== "reader") return false;
+      const readerState = collectReaderState();
+      if (readerState.isSpread !== Boolean(wantSpread)) {
+        const btn = document.querySelector(".ebook-toolbar .spreadpage_btn");
+        if (btn) {
+          clickElement(btn);
+          setTimeout(() => this.fitReaderViewport(), 260);
+          return true;
+        }
+      } else {
+        this.fitReaderViewport();
+      }
+      return false;
+    },
+
+    fitReaderViewport() {
+      if (detectScreen() !== "reader") return;
       const view = document.querySelector(".content-view.ebook-frame");
       const iframe = view ? view.querySelector("iframe.ebook-main-frame") : null;
-      if (iframe && iframe.contentWindow) {
-        try {
-          iframe.contentWindow.dispatchEvent(new Event("resize"));
-        } catch (_) {}
+      if (iframe) {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+        if (iframe.contentWindow) {
+          try {
+            iframe.contentWindow.dispatchEvent(new Event("resize"));
+          } catch (_) {}
+        }
       }
       const fitBtn = document.querySelector(".ebook-toolbar .zoom_btn");
-      if (fitBtn) {
-        fitBtn.click();
-      }
-      setTimeout(pushState, 220);
+      if (fitBtn) fitBtn.click();
+      setTimeout(pushState, 240);
     },
 
     syncNow() {
