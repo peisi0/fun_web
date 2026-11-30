@@ -10,40 +10,48 @@
     cachedSubjects: [],
     cachedGrades: [],
     currentSubjectFilter: "",
-    currentGradeFilter: ""
+    currentGradeFilter: "",
+    lastLayoutApplied: false,
+    layoutScheduled: false
   };
 
   const MAIN_CSS = `
     html, body {
       -webkit-tap-highlight-color: transparent;
       overscroll-behavior: none;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    html.isol-glass-native-chrome .ebook-toolbar,
+    html.isol-glass-native-chrome .ebk-drawing-toolbar,
+    html.isol-glass-native-chrome .loading,
+    html.isol-glass-native-chrome .loading-overlay,
+    html.isol-glass-native-chrome #loading {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
     }
 
     html.isol-glass-native-chrome .ebook-toolbar {
-      opacity: 0 !important;
-      pointer-events: none !important;
-      visibility: hidden !important;
-      transform: translateY(160%) !important;
+      transform: translateY(180%) !important;
     }
 
     html.isol-glass-native-chrome .ebk-drawing-toolbar {
-      opacity: 0 !important;
-      pointer-events: none !important;
-      visibility: hidden !important;
-      transform: translateX(140%) !important;
+      transform: translateX(160%) !important;
     }
 
-    /* Fix static viewport locking in iSolution reader so iPad & orientation changes fill 100% */
     .content-view.ebook-frame,
     .content-view.ebook-frame .ebook-main-frame {
-      width: 100% !important;
-      height: 100% !important;
-      max-width: 100% !important;
-      max-height: 100% !important;
-      left: 0 !important;
-      top: 0 !important;
-      right: 0 !important;
-      bottom: 0 !important;
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      max-width: 100vw !important;
+      max-height: 100vh !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
     }
 
     .ebook-toc,
@@ -66,21 +74,6 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Helvetica Neue", sans-serif !important;
     }
 
-    .by-page-viewport {
-      display: flex !important;
-      justify-content: center !important;
-      align-items: flex-start !important;
-      width: 100% !important;
-      min-height: 100% !important;
-      box-sizing: border-box !important;
-      -webkit-overflow-scrolling: touch !important;
-    }
-
-    #BY_htmlContent {
-      will-change: transform !important;
-      transform-origin: top center !important;
-    }
-
     /* Smart Dark Mode inside reader iframe */
     html.isol-glass-smart-dark body,
     html.isol-glass-smart-dark .by-page-viewport {
@@ -94,6 +87,22 @@
     html.isol-glass-smart-dark .nl-link,
     html.isol-glass-smart-dark video {
       filter: invert(1) hue-rotate(180deg) !important;
+    }
+
+    .isol-book-spine-shadow {
+      position: relative;
+    }
+
+    .isol-book-spine-shadow::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: 24px;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 78%, rgba(0,0,0,0.16) 100%);
+      z-index: 50;
     }
   `;
 
@@ -175,6 +184,211 @@
     }, false);
   }
 
+  function attachReaderMutationObserver(readerDoc) {
+    if (!readerDoc || readerDoc.__isolObserverAttached) return;
+    const content = readerDoc.getElementById("BY_htmlContent");
+    if (!content) return;
+    readerDoc.__isolObserverAttached = true;
+
+    const obs = new MutationObserver(() => {
+      scheduleReaderLayout();
+    });
+    obs.observe(content, {
+      attributes: true,
+      attributeFilter: ["style", "class", "data-display-mode"],
+      childList: true,
+      subtree: true
+    });
+
+    if (readerDoc.defaultView) {
+      readerDoc.defaultView.addEventListener("resize", () => {
+        scheduleReaderLayout();
+      });
+    }
+  }
+
+  function scheduleReaderLayout() {
+    if (STATE.layoutScheduled) return;
+    STATE.layoutScheduled = true;
+    requestAnimationFrame(() => {
+      STATE.layoutScheduled = false;
+      layoutReaderPages();
+      pushState();
+    });
+  }
+
+  function getReaderIframe() {
+    const view = document.querySelector(".content-view.ebook-frame");
+    return view ? (view.querySelector("iframe.ebook-main-frame") || view.querySelector("iframe")) : null;
+  }
+
+  function getReaderFrameDoc() {
+    return safeDoc(getReaderIframe());
+  }
+
+  function layoutReaderPages() {
+    if (detectScreen() !== "reader") {
+      STATE.lastLayoutApplied = false;
+      return false;
+    }
+
+    const iframe = getReaderIframe();
+    const readerDoc = safeDoc(iframe);
+    if (!iframe || !readerDoc) {
+      STATE.lastLayoutApplied = false;
+      return false;
+    }
+
+    iframe.style.setProperty("position", "fixed", "important");
+    iframe.style.setProperty("inset", "0", "important");
+    iframe.style.setProperty("width", "100vw", "important");
+    iframe.style.setProperty("height", "100vh", "important");
+
+    const vw = window.innerWidth || readerDoc.documentElement.clientWidth || 768;
+    const vh = window.innerHeight || readerDoc.documentElement.clientHeight || 1024;
+    if (vw < 100 || vh < 100) return false;
+
+    const htmlEl = readerDoc.documentElement;
+    const bodyEl = readerDoc.body;
+    const viewportEl = readerDoc.querySelector(".by-page-viewport");
+    const containerEl = readerDoc.querySelector(".by-page-viewport > .container") || readerDoc.querySelector(".container");
+    const contentEl = readerDoc.getElementById("BY_htmlContent");
+
+    if (!contentEl) {
+      STATE.lastLayoutApplied = false;
+      return false;
+    }
+
+    attachReaderMutationObserver(readerDoc);
+
+    // Determine currently visible pages (single = 1, spread = 2)
+    const allPages = Array.from(contentEl.querySelectorAll(".by-html-page"));
+    const visiblePages = allPages.filter((p) => {
+      const win = readerDoc.defaultView || window;
+      const st = win.getComputedStyle(p);
+      return st && st.display !== "none" && st.visibility !== "hidden";
+    });
+
+    if (visiblePages.length === 0) {
+      STATE.lastLayoutApplied = false;
+      return false;
+    }
+
+    // Read unscaled page dimensions from #rez
+    const pageMetrics = visiblePages.map((page) => {
+      const rez = page.querySelector("#rez");
+      const w = (rez && rez.offsetWidth > 200) ? rez.offsetWidth : 1024;
+      const h = (rez && rez.offsetHeight > 200) ? rez.offsetHeight : 1344;
+      return { page, w, h };
+    });
+
+    const totalW = pageMetrics.reduce((acc, m) => acc + m.w, 0);
+    const maxH = Math.max(...pageMetrics.map((m) => m.h));
+    const padX = vw > vh ? 28 : 14;
+    const padY = vw > vh ? 22 : 28;
+    const scale = Math.max(0.1, Math.min((vw - padX) / totalW, (vh - padY) / maxH));
+
+    const scaledTotalW = Math.round(totalW * scale);
+    const scaledMaxH = Math.round(maxH * scale);
+
+    // Reset outer wrappers so nothing clips or offsets horizontally
+    if (htmlEl) {
+      htmlEl.style.setProperty("width", `${vw}px`, "important");
+      htmlEl.style.setProperty("height", `${vh}px`, "important");
+      htmlEl.style.setProperty("margin", "0", "important");
+      htmlEl.style.setProperty("padding", "0", "important");
+      htmlEl.style.setProperty("overflow", "hidden", "important");
+    }
+    if (bodyEl) {
+      bodyEl.style.setProperty("width", `${vw}px`, "important");
+      bodyEl.style.setProperty("height", `${vh}px`, "important");
+      bodyEl.style.setProperty("margin", "0", "important");
+      bodyEl.style.setProperty("padding", "0", "important");
+      bodyEl.style.setProperty("overflow", "hidden", "important");
+    }
+    if (viewportEl) {
+      viewportEl.setAttribute("data-marginleft", "0");
+      viewportEl.style.setProperty("width", `${vw}px`, "important");
+      viewportEl.style.setProperty("height", `${vh}px`, "important");
+      viewportEl.style.setProperty("margin", "0", "important");
+      viewportEl.style.setProperty("padding", "0", "important");
+      viewportEl.style.setProperty("display", "flex", "important");
+      viewportEl.style.setProperty("justify-content", "center", "important");
+      viewportEl.style.setProperty("align-items", "center", "important");
+      viewportEl.style.setProperty("overflow", "hidden", "important");
+    }
+    if (containerEl) {
+      containerEl.style.setProperty("width", `${scaledTotalW}px`, "important");
+      containerEl.style.setProperty("height", `${scaledMaxH}px`, "important");
+      containerEl.style.setProperty("max-width", "none", "important");
+      containerEl.style.setProperty("margin", "0", "important");
+      containerEl.style.setProperty("padding", "0", "important");
+      containerEl.style.setProperty("display", "flex", "important");
+      containerEl.style.setProperty("justify-content", "center", "important");
+      containerEl.style.setProperty("align-items", "center", "important");
+    }
+
+    contentEl.style.setProperty("width", `${scaledTotalW}px`, "important");
+    contentEl.style.setProperty("height", `${scaledMaxH}px`, "important");
+    contentEl.style.setProperty("margin", "0", "important");
+    contentEl.style.setProperty("padding", "0", "important");
+    contentEl.style.setProperty("left", "0", "important");
+    contentEl.style.setProperty("top", "0", "important");
+    contentEl.style.setProperty("transform", "none", "important");
+    contentEl.style.setProperty("display", "flex", "important");
+    contentEl.style.setProperty("flex-direction", "row", "important");
+    contentEl.style.setProperty("justify-content", "center", "important");
+    contentEl.style.setProperty("align-items", "center", "important");
+    contentEl.style.setProperty("overflow", "hidden", "important");
+    contentEl.style.setProperty("box-shadow", "0 14px 40px rgba(0, 0, 0, 0.14)", "important");
+    contentEl.style.setProperty("border-radius", "4px", "important");
+
+    pageMetrics.forEach((m, idx) => {
+      const scaledW = Math.round(m.w * scale);
+      const scaledH = Math.round(m.h * scale);
+
+      m.page.style.setProperty("position", "relative", "important");
+      m.page.style.setProperty("left", "0", "important");
+      m.page.style.setProperty("top", "0", "important");
+      m.page.style.setProperty("margin", "0", "important");
+      m.page.style.setProperty("width", `${scaledW}px`, "important");
+      m.page.style.setProperty("height", `${scaledH}px`, "important");
+      m.page.style.setProperty("flex", "0 0 auto", "important");
+      m.page.style.setProperty("overflow", "hidden", "important");
+
+      if (pageMetrics.length === 2 && idx === 0) {
+        m.page.classList.add("isol-book-spine-shadow");
+      } else {
+        m.page.classList.remove("isol-book-spine-shadow");
+      }
+
+      const innerScaler = m.page.firstElementChild;
+      if (innerScaler) {
+        innerScaler.style.setProperty("position", "absolute", "important");
+        innerScaler.style.setProperty("left", "0", "important");
+        innerScaler.style.setProperty("top", "0", "important");
+        innerScaler.style.setProperty("width", `${m.w}px`, "important");
+        innerScaler.style.setProperty("height", `${m.h}px`, "important");
+        innerScaler.style.setProperty("transform-origin", "top left", "important");
+        innerScaler.style.setProperty("transform", `scale(${scale})`, "important");
+      }
+
+      // Listen for page image load completion
+      const imgs = Array.from(m.page.querySelectorAll("img.bgcls"));
+      for (const img of imgs) {
+        if (!img.__isolLoadHooked) {
+          img.__isolLoadHooked = true;
+          img.addEventListener("load", () => {
+            scheduleReaderLayout();
+          });
+        }
+      }
+    });
+
+    STATE.lastLayoutApplied = true;
+    return true;
+  }
+
   function ensureStylesEverywhere() {
     injectStyle(document, "isol-glass-main-style", MAIN_CSS);
     const iframes = document.querySelectorAll("iframe");
@@ -184,6 +398,7 @@
         injectStyle(doc, "isol-glass-iframe-style", IFRAME_CSS);
         if (iframe.classList.contains("ebook-main-frame")) {
           attachReaderTapListener(doc);
+          attachReaderMutationObserver(doc);
         }
         const nested = doc.querySelectorAll("iframe");
         for (const n of nested) {
@@ -211,13 +426,6 @@
   function getModuleFrameDoc() {
     const view = document.querySelector(".content-view.module-frame");
     return view ? safeDoc(view.querySelector("iframe")) : null;
-  }
-
-  function getReaderFrameDoc() {
-    const view = document.querySelector(".content-view.ebook-frame");
-    if (!view) return null;
-    const iframe = view.querySelector("iframe.ebook-main-frame") || view.querySelector("iframe");
-    return safeDoc(iframe);
   }
 
   function detectActiveDialog() {
@@ -294,9 +502,7 @@
       const gradeItems = readComboboxItems(doc);
       if (gradeItems.length > 0) STATE.cachedGrades = gradeItems;
       gradeBtn.click();
-    } catch (_) {
-      // Non-fatal; fallback to direct click triggers
-    }
+    } catch (_) {}
   }
 
   function parseFriendlyTitleFromBook(cell, coverURL, bookUid) {
@@ -463,20 +669,33 @@
 
     let pageLabel = "";
     let isSpread = false;
+    let isPageReady = false;
+
     if (readerDoc) {
       const content = readerDoc.getElementById("BY_htmlContent");
       if (content) {
         isSpread = content.getAttribute("data-display-mode") === "spread";
       }
+      const win = readerDoc.defaultView || window;
       const pages = Array.from(readerDoc.querySelectorAll(".by-html-page[data-pageat]"));
-      const visibleFolios = pages
-        .filter((p) => isVisible(p))
+      const visiblePages = pages.filter((p) => {
+        const st = win.getComputedStyle(p);
+        return st && st.display !== "none" && st.visibility !== "hidden";
+      });
+
+      const visibleFolios = visiblePages
         .map((p) => p.getAttribute("data-pageat"))
         .filter(Boolean);
       if (visibleFolios.length > 0) {
         pageLabel = visibleFolios.join("–");
       } else if (pages.length > 0) {
         pageLabel = pages[0].getAttribute("data-pageat") || "";
+      }
+
+      if (visiblePages.length > 0 && STATE.lastLayoutApplied) {
+        const imgs = visiblePages.flatMap((p) => Array.from(p.querySelectorAll("img.bgcls")));
+        const imagesLoaded = imgs.length === 0 || imgs.every((img) => img.complete && img.naturalWidth > 0);
+        isPageReady = imagesLoaded;
       }
     }
 
@@ -490,6 +709,7 @@
       pageLabel: pageLabel,
       zoomLabel: cleanText(toolbar ? toolbar.querySelector(".zoom-level") : null) || "100%",
       isSpread: isSpread,
+      isPageReady: isPageReady,
       languageButtonTitle: cleanText(langBtn) || (langBtn ? langBtn.getAttribute("title") || "" : ""),
       hasLanguageButton: isVisible(langBtn),
       activeTool: detectActiveDrawingTool(),
@@ -503,6 +723,12 @@
   function pushState() {
     ensureStylesEverywhere();
     const screen = detectScreen();
+    if (screen === "reader") {
+      layoutReaderPages();
+    } else {
+      STATE.lastLayoutApplied = false;
+    }
+
     const dialog = detectActiveDialog();
 
     const payload = {
@@ -534,6 +760,7 @@
         pageLabel: "",
         zoomLabel: "100%",
         isSpread: false,
+        isPageReady: false,
         languageButtonTitle: "",
         hasLanguageButton: false,
         activeTool: "pointer",
@@ -558,7 +785,7 @@
     el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
     el.click();
-    setTimeout(pushState, 160);
+    setTimeout(pushState, 120);
     return true;
   }
 
@@ -721,10 +948,17 @@
     },
 
     readerAction(action) {
+      if (action === "fitWidth") {
+        this.fitReaderViewport();
+        return true;
+      }
       const sel = READER_SELECTOR_MAP[action];
       if (!sel) return false;
       const ok = clickElement(document.querySelector(sel));
-      setTimeout(pushState, 280);
+      setTimeout(() => {
+        layoutReaderPages();
+        pushState();
+      }, 180);
       return ok;
     },
 
@@ -735,7 +969,7 @@
         const btn = document.querySelector(".ebook-toolbar .spreadpage_btn");
         if (btn) {
           clickElement(btn);
-          setTimeout(() => this.fitReaderViewport(), 260);
+          setTimeout(() => this.fitReaderViewport(), 180);
           return true;
         }
       } else {
@@ -746,20 +980,9 @@
 
     fitReaderViewport() {
       if (detectScreen() !== "reader") return;
-      const view = document.querySelector(".content-view.ebook-frame");
-      const iframe = view ? view.querySelector("iframe.ebook-main-frame") : null;
-      if (iframe) {
-        iframe.style.width = "100%";
-        iframe.style.height = "100%";
-        if (iframe.contentWindow) {
-          try {
-            iframe.contentWindow.dispatchEvent(new Event("resize"));
-          } catch (_) {}
-        }
-      }
-      const fitBtn = document.querySelector(".ebook-toolbar .zoom_btn");
-      if (fitBtn) fitBtn.click();
-      setTimeout(pushState, 240);
+      layoutReaderPages();
+      STATE.lastPayloadJson = "";
+      pushState();
     },
 
     syncNow() {
@@ -778,12 +1001,18 @@
     attributeFilter: ["data-visible", "class", "style", "src"]
   });
 
+  window.addEventListener("resize", () => {
+    if (detectScreen() === "reader") {
+      scheduleReaderLayout();
+    }
+  });
+
   window.addEventListener("load", () => {
     ensureStylesEverywhere();
     pushState();
   });
 
-  setInterval(pushState, 500);
+  setInterval(pushState, 450);
   ensureStylesEverywhere();
   pushState();
 })();

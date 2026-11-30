@@ -92,19 +92,19 @@ struct ReaderGlassHUD: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Button {
-                        controller.readerAction("home")
+                        controller.exitReaderToModule()
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.left")
                                 .font(.subheadline.weight(.semibold))
-                            Text("書架")
+                            Text("目錄")
                                 .font(.subheadline.weight(.medium))
                         }
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("返回書架")
+                    .accessibilityLabel("返回目錄")
 
                     if !controller.selectedBookTitle.isEmpty {
                         Divider()

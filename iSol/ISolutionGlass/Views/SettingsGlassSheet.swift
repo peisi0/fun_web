@@ -35,10 +35,10 @@ struct SettingsGlassSheet: View {
                     }
 
                     Toggle(isOn: Binding(
-                        get: { controller.settings.defaultTwoPageOnIPad },
-                        set: { controller.settings.defaultTwoPageOnIPad = $0 }
+                        get: { controller.settings.autoSpreadByOrientation },
+                        set: { controller.settings.autoSpreadByOrientation = $0 }
                     )) {
-                        Label("iPad 預設雙頁對開", systemImage: "ipad.landscape")
+                        Label("橫屏雙頁・豎屏單頁（自動）", systemImage: "ipad.landscape")
                     }
 
                     Picker(selection: Binding(
@@ -104,7 +104,7 @@ struct SettingsGlassSheet: View {
 
                 Section("關於") {
                     LabeledContent("來源網站", value: "isolution.oupchina.com.hk")
-                    LabeledContent("架構版本", value: "v2.0 Apple Books × Liquid Glass")
+                    LabeledContent("架構版本", value: "v2.1.0 Apple Books × Liquid Glass")
                     LabeledContent("目前狀態", value: screenStatusLabel)
                 }
             }

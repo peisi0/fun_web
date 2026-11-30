@@ -200,6 +200,7 @@ struct ReaderBridgeState: Codable, Equatable {
     var pageLabel: String = ""
     var zoomLabel: String = "100%"
     var isSpread: Bool = false
+    var isPageReady: Bool = false
     var languageButtonTitle: String = ""
     var hasLanguageButton: Bool = false
     var activeTool: String = "pointer"
@@ -230,7 +231,7 @@ final class AppSettings {
         static let readingTheme = "isol_reading_theme"
         static let pageTurnStyle = "isol_page_turn_style"
         static let edgeButtonStyle = "isol_edge_button_style"
-        static let defaultTwoPageOnIPad = "isol_default_two_page_ipad"
+        static let autoSpreadByOrientation = "isol_auto_spread_orientation"
         static let useNativeChrome = "isol_use_native_chrome"
         static let readerDimAmount = "isol_reader_dim_amount"
         static let webContentMode = "isol_web_content_mode"
@@ -249,8 +250,8 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(edgeButtonStyle.rawValue, forKey: Keys.edgeButtonStyle) }
     }
 
-    var defaultTwoPageOnIPad: Bool {
-        didSet { UserDefaults.standard.set(defaultTwoPageOnIPad, forKey: Keys.defaultTwoPageOnIPad) }
+    var autoSpreadByOrientation: Bool {
+        didSet { UserDefaults.standard.set(autoSpreadByOrientation, forKey: Keys.autoSpreadByOrientation) }
     }
 
     var useNativeLiquidGlassChrome: Bool {
@@ -298,10 +299,10 @@ final class AppSettings {
             self.edgeButtonStyle = .standard
         }
 
-        if defaults.object(forKey: Keys.defaultTwoPageOnIPad) != nil {
-            self.defaultTwoPageOnIPad = defaults.bool(forKey: Keys.defaultTwoPageOnIPad)
+        if defaults.object(forKey: Keys.autoSpreadByOrientation) != nil {
+            self.autoSpreadByOrientation = defaults.bool(forKey: Keys.autoSpreadByOrientation)
         } else {
-            self.defaultTwoPageOnIPad = (UIDevice.current.userInterfaceIdiom == .pad)
+            self.autoSpreadByOrientation = true
         }
 
         if defaults.object(forKey: Keys.useNativeChrome) != nil {

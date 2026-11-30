@@ -5,14 +5,15 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 DERIVED_DIR="$BUILD_DIR/DerivedData"
 PAYLOAD_DIR="$BUILD_DIR/Payload"
-IPA_PATH="$BUILD_DIR/ISolutionGlass.ipa"
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT_DIR/ISolutionGlass/Info.plist")"
+IPA_PATH="$BUILD_DIR/ISolutionGlass-v${VERSION}.ipa"
 
 export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 XCODEBUILD="/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild"
 
 mkdir -p /tmp/clang-module-cache
 
-rm -rf "$PAYLOAD_DIR" "$IPA_PATH"
+rm -rf "$PAYLOAD_DIR" "$BUILD_DIR"/ISolutionGlass*.ipa
 
 "$XCODEBUILD" \
   -project "$ROOT_DIR/ISolutionGlass.xcodeproj" \

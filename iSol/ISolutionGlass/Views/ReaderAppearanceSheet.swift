@@ -46,10 +46,10 @@ struct ReaderAppearanceSheet: View {
                     .pickerStyle(.segmented)
 
                     Toggle(isOn: Binding(
-                        get: { controller.settings.defaultTwoPageOnIPad },
-                        set: { controller.settings.defaultTwoPageOnIPad = $0 }
+                        get: { controller.settings.autoSpreadByOrientation },
+                        set: { controller.settings.autoSpreadByOrientation = $0 }
                     )) {
-                        Label("iPad 進入課本預設雙頁", systemImage: "ipad.landscape")
+                        Label("橫屏雙頁・豎屏單頁（自動）", systemImage: "ipad.landscape")
                     }
 
                     Picker(selection: Binding(

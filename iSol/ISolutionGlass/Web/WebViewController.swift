@@ -64,7 +64,8 @@ final class WebViewController: NSObject {
     var selectedBookCoverURL = ""
     var selectedBookTitle = ""
     var isSubmittingLogin = false
-    var isNavigatingTransition = false
+    var isTransitioningScreen = false
+    var transitionMessage = "正在載入…"
     var pageTurnAnimation: PageTurnTransition?
 
     var popupRequest: PopupWebRequest?
@@ -75,8 +76,12 @@ final class WebViewController: NSObject {
     private var progressObservation: NSKeyValueObservation?
     private var titleObservation: NSKeyValueObservation?
     private var zoomScaleObservation: NSKeyValueObservation?
-    private var didApplyIPadDefaultSpread = false
-    private var lastLoginAttemptAt: Date?
+
+    private var viewportSize: CGSize = .zero
+    private var lastIsLandscape: Bool?
+    private var manualSpreadOverride = false
+    private var expectedTargetScreen: ScreenMode?
+    private var transitionTimeoutTask: Task<Void, Never>?
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -96,6 +101,13 @@ final class WebViewController: NSObject {
         config.defaultWebpagePreferences.preferredContentMode = preferredWKContentMode(for: settings.webContentMode)
 
         let controller = WKUserContentController()
+        let earlyHideScript = WKUserScript(
+            source: Self.earlyHideCSSScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        controller.addUserScript(earlyHideScript)
+
         if let scriptSource = Self.loadBridgeScript() {
             let script = WKUserScript(
                 source: scriptSource,
@@ -170,10 +182,30 @@ final class WebViewController: NSObject {
         }
     }
 
+    func handleViewportSizeChange(_ size: CGSize) {
+        guard size.width > 10, size.height > 10 else { return }
+        viewportSize = size
+        let isLandscape = size.width > size.height
+        let orientationChanged = (lastIsLandscape != nil && lastIsLandscape != isLandscape)
+        lastIsLandscape = isLandscape
+
+        if orientationChanged {
+            manualSpreadOverride = false
+        }
+
+        if state.screen == .reader {
+            if settings.autoSpreadByOrientation && !manualSpreadOverride {
+                setSpreadMode(isLandscape, isManual: false)
+            } else {
+                fitReaderViewport()
+            }
+        }
+    }
+
     func submitLogin(username: String, password: String) {
         lightHaptic()
         isSubmittingLogin = true
-        lastLoginAttemptAt = Date()
+        beginTransition(to: .bookshelf, message: "正在登入書架…")
         let u = Self.jsStringLiteral(username)
         let p = Self.jsStringLiteral(password)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.submitLogin(\(u), \(p));")
@@ -181,6 +213,7 @@ final class WebViewController: NSObject {
             try? await Task.sleep(for: .seconds(6))
             if self?.state.screen == .login {
                 self?.isSubmittingLogin = false
+                self?.endTransition()
             }
         }
     }
@@ -203,26 +236,23 @@ final class WebViewController: NSObject {
         selectedBookId = book.id
         selectedBookCoverURL = book.coverURL
         selectedBookTitle = book.title
-        isNavigatingTransition = true
+        beginTransition(to: .chapters, message: "正在打開課本…")
         let id = Self.jsStringLiteral(book.id)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.openBook(\(id));")
-        scheduleTransitionTimeoutReset()
     }
 
     func openChapter(_ chapter: ChapterItem) {
         lightHaptic()
-        isNavigatingTransition = true
+        beginTransition(to: .units, message: "正在載入單元目錄…")
         let id = Self.jsStringLiteral(chapter.id)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.openChapter(\(id));")
-        scheduleTransitionTimeoutReset()
     }
 
     func openSection(_ section: SectionItem) {
         lightHaptic()
-        isNavigatingTransition = true
+        beginTransition(to: .reader, message: "正在準備課本頁面…")
         let id = Self.jsStringLiteral(section.id)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.openSection(\(id));")
-        scheduleTransitionTimeoutReset()
     }
 
     func selectUnitTab(_ tab: String) {
@@ -239,24 +269,33 @@ final class WebViewController: NSObject {
 
     func clickModule(_ action: String) {
         lightHaptic()
-        isNavigatingTransition = true
+        let target: ScreenMode = (action == "home") ? .bookshelf : (state.screen == .units ? .chapters : .bookshelf)
+        let msg = (target == .bookshelf) ? "正在返回書架…" : "正在返回章節…"
+        beginTransition(to: target, message: msg)
         let escaped = Self.jsStringLiteral(action)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.clickModule(\(escaped));")
-        scheduleTransitionTimeoutReset()
+    }
+
+    func exitReaderToModule() {
+        lightHaptic()
+        beginTransition(to: .units, message: "正在返回目錄…")
+        evaluateBridge("window.__ISolGlass && window.__ISolGlass.readerAction(\"home\");")
     }
 
     func gotoPage(_ page: String) {
         let trimmed = page.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         lightHaptic()
-        isNavigatingTransition = true
+        beginTransition(to: .reader, message: "正在跳轉至第 \(trimmed) 頁…")
         let escaped = Self.jsStringLiteral(trimmed)
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.gotoPage(\(escaped));")
-        scheduleTransitionTimeoutReset()
     }
 
-    func setSpreadMode(_ wantSpread: Bool) {
-        lightHaptic()
+    func setSpreadMode(_ wantSpread: Bool, isManual: Bool = true) {
+        if isManual {
+            lightHaptic()
+            manualSpreadOverride = true
+        }
         let flag = wantSpread ? "true" : "false"
         evaluateBridge("window.__ISolGlass && window.__ISolGlass.setSpreadMode(\(flag));")
     }
@@ -343,18 +382,67 @@ final class WebViewController: NSObject {
         }
     }
 
+    private func beginTransition(to target: ScreenMode?, message: String) {
+        expectedTargetScreen = target
+        transitionMessage = message
+        isTransitioningScreen = true
+        transitionTimeoutTask?.cancel()
+        transitionTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            self?.endTransition()
+        }
+    }
+
+    private func endTransition() {
+        transitionTimeoutTask?.cancel()
+        transitionTimeoutTask = nil
+        expectedTargetScreen = nil
+        isTransitioningScreen = false
+    }
+
+    private func isDestinationReady(for decoded: BridgeState) -> Bool {
+        if decoded.hasActiveDialog || errorMessage != nil {
+            return true
+        }
+        if let expected = expectedTargetScreen, decoded.screen != expected {
+            return false
+        }
+        switch decoded.screen {
+        case .loading:
+            return false
+        case .login:
+            return true
+        case .bookshelf:
+            return !decoded.bookshelf.books.isEmpty
+        case .chapters:
+            return !decoded.module.chapters.isEmpty
+        case .units:
+            return !decoded.module.sections.isEmpty || decoded.module.activeTab != "content"
+        case .reader:
+            if !decoded.reader.isPageReady { return false }
+            if settings.autoSpreadByOrientation && !manualSpreadOverride {
+                return decoded.reader.isSpread == currentIsLandscape()
+            }
+            return true
+        }
+    }
+
+    private func currentIsLandscape() -> Bool {
+        if viewportSize.width > 10 && viewportSize.height > 10 {
+            return viewportSize.width > viewportSize.height
+        }
+        if let bounds = webView?.bounds, bounds.width > 10 && bounds.height > 10 {
+            return bounds.width > bounds.height
+        }
+        return false
+    }
+
     private func captureReaderSnapshot() -> UIImage? {
         guard let webView, webView.bounds.width > 10, webView.bounds.height > 10 else { return nil }
         let renderer = UIGraphicsImageRenderer(bounds: webView.bounds)
         return renderer.image { _ in
             webView.drawHierarchy(in: webView.bounds, afterScreenUpdates: false)
-        }
-    }
-
-    private func scheduleTransitionTimeoutReset() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(3.5))
-            self?.isNavigatingTransition = false
         }
     }
 
@@ -406,6 +494,28 @@ final class WebViewController: NSObject {
         return encoded
     }
 
+    private static let earlyHideCSSScript = """
+    (() => {
+      try {
+        document.documentElement.classList.add('isol-glass-native-chrome');
+        const style = document.createElement('style');
+        style.id = 'isol-glass-early-style';
+        style.textContent = `
+          html.isol-glass-native-chrome .ebook-toolbar,
+          html.isol-glass-native-chrome .ebk-drawing-toolbar,
+          html.isol-glass-native-chrome .loading,
+          html.isol-glass-native-chrome .loading-overlay,
+          html.isol-glass-native-chrome #loading {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            visibility: hidden !important;
+          }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+      } catch (_) {}
+    })();
+    """
+
     private static func loadBridgeScript() -> String? {
         guard let url = Bundle.main.url(forResource: "ISolutionBridge", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8) else {
@@ -445,7 +555,6 @@ extension WebViewController: WKScriptMessageHandler {
 
         let previousScreen = state.screen
         state = decoded
-        isNavigatingTransition = false
 
         if decoded.screen != .login {
             isSubmittingLogin = false
@@ -463,30 +572,23 @@ extension WebViewController: WKScriptMessageHandler {
 
             if decoded.screen == .reader {
                 isReaderHUDVisible = true
-                if settings.defaultTwoPageOnIPad && !didApplyIPadDefaultSpread {
-                    didApplyIPadDefaultSpread = true
-                    Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .milliseconds(360))
-                        guard let self, self.state.screen == .reader else { return }
-                        if !self.state.reader.isSpread {
-                            self.setSpreadMode(true)
-                        } else {
-                            self.fitReaderViewport()
-                        }
-                    }
+                manualSpreadOverride = false
+                if settings.autoSpreadByOrientation {
+                    let wantSpread = currentIsLandscape()
+                    setSpreadMode(wantSpread, isManual: false)
                 } else {
-                    Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .milliseconds(250))
-                        self?.fitReaderViewport()
-                    }
+                    fitReaderViewport()
                 }
             } else {
                 isMarkupExpanded = false
-                didApplyIPadDefaultSpread = false
                 if decoded.screen != .units && decoded.screen != .chapters {
                     webView?.scrollView.panGestureRecognizer.minimumNumberOfTouches = 1
                 }
             }
+        }
+
+        if isTransitioningScreen && isDestinationReady(for: decoded) {
+            endTransition()
         }
 
         persistLastReadIfInReader()
@@ -508,7 +610,7 @@ extension WebViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         isLoading = false
         isSubmittingLogin = false
-        isNavigatingTransition = false
+        endTransition()
         let nsError = error as NSError
         if nsError.code != NSURLErrorCancelled {
             errorMessage = error.localizedDescription
@@ -522,7 +624,7 @@ extension WebViewController: WKNavigationDelegate {
     ) {
         isLoading = false
         isSubmittingLogin = false
-        isNavigatingTransition = false
+        endTransition()
         let nsError = error as NSError
         if nsError.code != NSURLErrorCancelled {
             errorMessage = error.localizedDescription
@@ -552,6 +654,7 @@ extension WebViewController: WKUIDelegate {
         completionHandler: @escaping @MainActor () -> Void
     ) {
         isSubmittingLogin = false
+        endTransition()
         jsAlert = JSAlertRequest(message: message, kind: .alert(onConfirm: completionHandler))
     }
 

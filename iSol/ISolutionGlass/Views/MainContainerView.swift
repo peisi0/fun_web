@@ -11,13 +11,40 @@ struct MainContainerView: View {
         _controller = State(initialValue: WebViewController(settings: settings))
     }
 
+    private var shouldRevealWebView: Bool {
+        if controller.showRawWebView || controller.state.hasActiveDialog {
+            return true
+        }
+        if controller.state.screen == .reader && controller.state.reader.isPageReady && !controller.isTransitioningScreen {
+            return true
+        }
+        if controller.state.screen == .units && controller.state.module.activeTab != "content" {
+            return true
+        }
+        return false
+    }
+
+    private var isShowingTransitionCurtain: Bool {
+        guard !controller.showRawWebView, !controller.state.hasActiveDialog else { return false }
+        if controller.isTransitioningScreen {
+            return true
+        }
+        if controller.state.screen == .reader && !controller.state.reader.isPageReady {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
         ZStack {
             // Persistent WKWebView always mounted so Abacus sessions, DRM, audio & SVG sync never drop
             ISolutionWebView(controller: controller)
                 .ignoresSafeArea(edges: webViewIgnoredEdges)
+                .opacity(shouldRevealWebView ? 1.0 : 0.01)
 
-            if let transition = controller.pageTurnAnimation, controller.state.screen == .reader {
+            if let transition = controller.pageTurnAnimation,
+               controller.state.screen == .reader,
+               !isShowingTransitionCurtain {
                 PageTurnOverlay(transition: transition) {
                     if controller.pageTurnAnimation?.id == transition.id {
                         controller.pageTurnAnimation = nil
@@ -27,18 +54,23 @@ struct MainContainerView: View {
 
             if !controller.showRawWebView && !controller.state.hasActiveDialog {
                 nativeExperienceLayer
-                    .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+                    .transition(.opacity.animation(.easeInOut(duration: 0.18)))
             } else if controller.showRawWebView && !controller.state.hasActiveDialog {
                 rawWebFallbackOverlay
             }
 
-            if controller.state.screen == .reader {
+            if isShowingTransitionCurtain && controller.state.screen != .loading {
+                nativeLoadingOverlay(message: controller.transitionMessage)
+                    .transition(.opacity.animation(.easeInOut(duration: 0.18)))
+            }
+
+            if controller.state.screen == .reader && !isShowingTransitionCurtain {
                 readingComfortOverlay
             }
 
             VStack(spacing: 8) {
-                if (controller.isLoading && controller.estimatedProgress < 0.99) || controller.isNavigatingTransition {
-                    ProgressView(value: controller.isNavigatingTransition ? nil : controller.estimatedProgress)
+                if controller.isLoading && controller.estimatedProgress < 0.99 {
+                    ProgressView(value: controller.estimatedProgress)
                         .progressViewStyle(.linear)
                         .tint(.accentColor)
                         .padding(.horizontal, 20)
@@ -159,6 +191,35 @@ struct MainContainerView: View {
                     .foregroundStyle(.white.opacity(0.9))
             }
             .padding(.horizontal, 26)
+            .padding(.vertical, 22)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+    }
+
+    private func nativeLoadingOverlay(message: String) -> some View {
+        ZStack {
+            Color(.systemBackground)
+                .ignoresSafeArea()
+
+            RadialGradient(
+                colors: [
+                    Color.accentColor.opacity(0.14),
+                    Color.clear
+                ],
+                center: .center,
+                startRadius: 20,
+                endRadius: 340
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(message.isEmpty ? "正在準備畫面…" : message)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 28)
             .padding(.vertical, 22)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
