@@ -138,6 +138,24 @@ A full-screen educational slide deck explaining healthy habits and healthy lifes
 
 ---
 
+### 8. **VM–7 Voice Machine** - Pro Hardware-Style Audio Recorder
+**Path:** `/voice_machine`
+
+A Teenage Engineering **Field System** × **Nothing monochrome dot-matrix LED** pro voice memo workstation with real-time DSP, multi-format transcoding, and a self-signable native iOS `.ipa`.
+
+**Features:**
+- 🎛️ Natural Silver & Matte Black anodized aluminum hardware UI with TP–7 flywheel scrubbing, T-arm rocker, and 4 rotary encoders
+- ⬛ Nothing-style monochrome `25×5` dot-matrix LED bar & `4×6` dot-matrix OLED timecode
+- 🎚️ 32-bit float PCM recording, surgical parametric EQ with live `SOLO` bandpass audition, compressor, gate, tape saturation & IR reverb
+- 🔄 Pure client-side transcoding to `WAV`, `FLAC`, `AIFF`, `MP3`, `M4A (AAC)`, and `WEBM (Opus)`
+- 📱 Self-signable unsigned `arm64` iOS `.ipa` with native Taptic Engine haptics & iOS Share Sheet export
+
+**Tech Stack:** Web Audio API, TypeScript, React, Vite Single-File, Swift `WKWebView`
+
+[**Launch Demo →**](https://peisi0.github.io/fun_web/voice_machine/) | [**Download iOS .IPA (`vm7-v1.0.0`) →**](https://github.com/peisi0/fun_web/releases/tag/vm7-v1.0.0) | [**Read Docs →**](https://peisi0.github.io/fun_web/voice_machine/README.md)
+
+---
+
 ## 🛠️ Technologies Used
 
 | Technology | Purpose |
@@ -221,6 +239,11 @@ fun_web/
 │
 ├── eng/                   # Healthy Habits Slides
 │   └── index.html
+│
+├── voice_machine/         # VM–7 Voice Machine (Web Demo + iOS IPA Source)
+│   ├── index.html
+│   ├── README.md
+│   └── source/
 │
 └── web/                   # Chemistry Quiz
     ├── index.html

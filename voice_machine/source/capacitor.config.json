@@ -1,0 +1,8 @@
+{
+  "appId": "engineering.voice.vm7",
+  "appName": "VM-7 Voice Machine",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never"
+  }
+}
